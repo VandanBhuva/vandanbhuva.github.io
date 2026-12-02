@@ -1,6 +1,6 @@
 ---
 title: "Back to the path problem: walking the dentry tree"
-date: 2026-12-02T18:00:00-05:00
+date: 2026-12-02T12:00:00-05:00
 weight: 10
 series: "ebpf-build-log"
 tags: ["ebpf", "linux", "vfs", "lsm"]
