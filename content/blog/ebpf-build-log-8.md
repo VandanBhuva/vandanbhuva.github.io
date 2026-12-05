@@ -24,7 +24,7 @@ This was one of the questions I'd left open in v1. v1 checked a file's entropy w
 
 I needed to know when a file was written and when the writing was done.
 
-- Writes: `lsm/file_permission`, filtered to writes. It covers `write`, `pwrite`, `writev`, `splice` and io_uring, because they all go through the same permission check. I confirmed io_uring live with a test that makes zero write syscalls under strace. `bpf_d_path` isn't allowed in this hook, but the `bpf_path_d_path` kfunc (Linux 6.12) is allowed in every LSM hook, so I raised the minimum kernel to 6.12.
+- Writes: `lsm/file_permission`, filtered to writes. It covers `write`, `pwrite`, `writev`, `splice` and io_uring, because they all go through the same permission check. I confirmed io_uring live with a test that makes zero write syscalls under strace. An LSM program can only call `bpf_d_path` from hooks the kernel marks sleepable, and `file_permission` isn't one of them. The `bpf_path_d_path` kfunc (Linux 6.12) has no such limit and works in any LSM hook, so I raised the minimum kernel to 6.12.
 - Memory-mapped writes: `lsm/mmap_file`, for shared writable mappings.
 - Done: `lsm/file_release`, when the file is closed for the last time. This was the fix I'd guessed at back in v1.
 
