@@ -23,7 +23,7 @@ hideDate: true
 - Co-authored *Computation-Efficient Private Access Control Lists*, accepted as a **poster at IEEE CCNC 2026**. [Read more](/projects/private-access-control-fss/).
 {{< /role >}}
 
-{{< role title="Lead Tutor" org="CMU PLUS" when="Until Dec 2026" where="Carnegie Mellon University · Pittsburgh, PA" >}}
+{{< role title="Lead Tutor" org="CMU PLUS" when="Jan 2026 – Dec 2026" where="Carnegie Mellon University · Pittsburgh, PA" >}}
 - Ran math tutoring sessions and worked with program supervisors to improve how we tutored.
 {{< /role >}}
 
