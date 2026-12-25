@@ -8,6 +8,29 @@
   <div class="cards">
   {{ range .Pages.ByWeight }}{{ partial "project-card.html" . }}{{ end }}
   </div>
+{{ else if and .IsSection (eq .Section "blog") }}
+  {{ $remaining := .RegularPages }}
+  {{ range slice "linux-internals" "ebpf-build-log" }}
+    {{ $series := . }}
+    {{ $posts := where $.RegularPages "Params.series" . }}
+    {{ with $posts }}
+      <section class="recent">
+        <h2>{{ index site.Params.seriesNames $series }}</h2>
+        <ul class="post-list">
+          {{ range .ByWeight }}{{ partial "post-item.html" . }}{{ end }}
+        </ul>
+      </section>
+    {{ end }}
+    {{ $remaining = complement $posts $remaining }}
+  {{ end }}
+  {{ with $remaining }}
+    <section class="recent">
+      <h2>Other posts</h2>
+      <ul class="post-list">
+        {{ range .ByDate.Reverse }}{{ partial "post-item.html" . }}{{ end }}
+      </ul>
+    </section>
+  {{ end }}
 {{ else }}
   <ul class="post-list">{{ range .Paginator.Pages }}{{ partial "post-item.html" . }}{{ end }}</ul>
   {{ template "_internal/pagination.html" . }}
