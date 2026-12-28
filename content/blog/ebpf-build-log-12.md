@@ -1,6 +1,6 @@
 ---
 title: "One process is the wrong unit"
-date: 2026-12-24T18:00:00-05:00
+date: 2026-12-28T12:00:00-05:00
 weight: 12
 series: "ebpf-build-log"
 tags: ["ebpf", "linux", "lsm", "detection"]
