@@ -11,6 +11,6 @@ Most of my work sits in the Linux kernel. I write eBPF programs that catch ranso
 - **Detection engineering with eBPF:** kernel-level EDR and network threat detection
 - **Offensive security:** exploit development, reverse engineering, penetration testing, CTFs
 - **Applied cryptography research:** private access control for Function Secret Sharing (IEEE CCNC 2026 poster)
-- **Secure systems:** low-level C, distributed systems in Go, network security, and embedded systems (I took Introduction to Embedded Systems at CMU)
+- **Secure systems:** low-level C, distributed systems in Go, network security, and embedded systems
 
 I'm looking for full-time roles in security engineering or security-focused software engineering, starting in 2027.
