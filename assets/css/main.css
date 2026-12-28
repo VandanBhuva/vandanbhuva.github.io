@@ -140,3 +140,11 @@ pre { padding: 1rem; border-radius: 8px; overflow-x: auto; border: 1px solid var
 .series [aria-current] { color: var(--accent); }
 .series-next { margin: 2rem 0 0; padding-top: 1rem; border-top: 1px solid var(--border); font-size: .95rem; }
 .series-label { display: block; font-family: var(--mono); font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: .2rem; }
+
+/* blog index: series cards */
+.series-cards { display: grid; gap: 1rem; margin-bottom: 2rem; }
+.series-card h2 { font-size: 1.2rem; }
+.series-card .series-meta { font-family: var(--mono); font-size: .78rem; margin-top: .5rem; }
+.series-card .series-latest { margin-top: .8rem; color: var(--text); }
+.series-card .series-all { margin-top: .8rem; font-family: var(--mono); font-size: .85rem; }
+.series-all a { color: var(--accent); }

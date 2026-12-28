@@ -1,0 +1,9 @@
+{{ define "main" }}
+<header class="page-head">
+  <p class="prompt"><span class="accent">{{ site.Params.prompt }}</span> ls ~/blog/{{ .Data.Term }}</p>
+  <h1>{{ .Title }}</h1>
+</header>
+{{ with .Content }}<div class="prose">{{ . }}</div>{{ end }}
+<ul class="post-list">{{ range .Pages.ByDate.Reverse }}{{ partial "post-item.html" . }}{{ end }}</ul>
+<p class="series-all"><a href="/blog/">← all blog posts</a></p>
+{{ end }}
