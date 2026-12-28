@@ -96,6 +96,10 @@ h3 { font-size: 1.08rem; }
 code, pre, kbd { font-family: var(--mono); font-size: .86em; }
 :not(pre) > code { background: var(--bg-raised); border: 1px solid var(--border); padding: .1em .35em; border-radius: 4px; color: #f0abfc; }
 pre { padding: 1rem; border-radius: 8px; overflow-x: auto; border: 1px solid var(--border); line-height: 1.5; }
+.code-copy { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; margin: 1rem 0 .35rem; color: var(--muted); font-size: .82rem; }
+.code-copy button { flex: none; min-height: 2rem; padding: .2rem .65rem; font: inherit; color: var(--text); background: var(--bg-raised); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+.code-copy button:hover { border-color: var(--accent); }
+.code-copy + pre, .code-copy + .highlight pre { margin-top: 0; }
 
 /* placeholder callout */
 .todo { border: 1px dashed var(--warn); background: rgba(251,191,36,.06); color: #fde68a; border-radius: 6px; padding: .6rem .9rem; margin: 1rem 0; font-size: .92rem; }

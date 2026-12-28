@@ -17,4 +17,6 @@
   <div class="prose">{{ .Content }}</div>
   {{ partial "series-next.html" . }}
 </article>
+{{ $copy := resources.Get "js/copy-code.js" | minify | fingerprint }}
+<script defer src="{{ $copy.RelPermalink }}" integrity="{{ $copy.Data.Integrity }}"></script>
 {{ end }}
