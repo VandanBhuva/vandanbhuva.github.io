@@ -91,11 +91,21 @@ That's also why I flushed `stdout` before `execl()`. If that first line was stil
 
 ## What survives the change?
 
-In this single-threaded child, the PID, parent and working directory stay the same. The old code, stack and heap give way to the new program's image. Open file descriptors normally survive too, unless marked close-on-exec.
+Here's what I'd find if I could pause child 459 just before `execl()` and again when the shell starts. Assume its parent stays alive, as it does in this program.
 
-That last detail is how a shell can set up output redirection before starting your program. By the time the new program writes to standard output, the shell child may already have arranged for descriptor 1 to lead to a file.
+| What we look at | Before | After a successful exec |
+|---|---|---|
+| PID | 459 | 459 |
+| Parent | The process waiting for 459 | Same parent |
+| Working directory | Inherited from the parent | Same directory |
+| Program code | Our C program | The shell |
+| Stack and heap | Belong to the C program | Replaced with the new image |
+| File descriptors | Include standard output | Stay open unless marked close-on-exec |
+| Credentials | Child's current credentials | Can change depending on the executable and the conditions of the exec |
 
-The kernel source gave me another version of the same puzzle. During an exec, why can I see two memory descriptions?
+The file descriptor row explains how a shell can set up output redirection before starting your program. By the time the new program writes to standard output, the shell child may already have arranged for descriptor 1 to lead to a file.
+
+The stack and heap row raised another question when I looked at the kernel source. If the child is still one process, why can I see two memory descriptions during exec?
 
 | Before the replacement is installed | What it describes |
 |---|---|
@@ -117,6 +127,8 @@ Change just the first argument to `execl()` to a path you know doesn't exist. Re
 3. What happens if the shell spends ten seconds doing something before exiting?
 
 `fork()` created the child. The shell chose 42. If the shell takes ten seconds, the parent can spend those ten seconds waiting for the very same child.
+
+One row in the table still deserves a closer look. If the PID stays the same, can the process start making requests under a different user ID? [The next article](/blog/linux-internals-7/) follows that change through four numbers in `/proc`.
 
 ## Resources
 

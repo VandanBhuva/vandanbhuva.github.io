@@ -103,7 +103,25 @@ For an ordinary, single-threaded program like this one, I find it easier to answ
 
 The last row is a good reason to be careful with the word “copy.” Making a copy of a table and making copies of everything it points to are different jobs.
 
-In [Linux 6.16's process creation code](https://github.com/torvalds/linux/blob/v6.16/kernel/fork.c), search for `copy_process()`. The names `dup_task_struct()`, `copy_files()` and `copy_mm()` give you an idea of how Linux splits up the work. Once the new task is ready, `wake_up_new_task()` makes it runnable. That's where our two possible schedules come in.
+## When can the child actually run?
+
+There's a gap between having a task structure for child 433 and being able to schedule it. In [Linux 6.16's `kernel_clone()`](https://github.com/torvalds/linux/blob/v6.16/kernel/fork.c#L2599-L2630), look for two calls, `copy_process()` and `wake_up_new_task()`. Here's the part of the successful path that explains our example, with most of the setup left out.
+
+```text
+kernel_clone()
+  |
+  +-- copy_process()
+  |     +-- dup_task_struct()   allocate the child's task structure
+  |     +-- copy_files()        set up its file descriptor table
+  |     +-- copy_fs()           set up its root and working directory
+  |     +-- copy_mm()           set up its address space
+  |
+  +-- wake_up_new_task()        make the child runnable
+```
+
+Look at [the calls inside `copy_process()`](https://github.com/torvalds/linux/blob/v6.16/kernel/fork.c#L2157-L2171). Why are there separate calls for files and memory? Linux can make a different sharing decision for each resource. For our ordinary `fork()`, the two processes get separate descriptor tables and separate address spaces. We'll see what they can still share in [the memory experiment](/blog/linux-internals-4/) and [the file descriptor experiment](/blog/linux-internals-5/).
+
+By the time the parent gets to our `if (result == 0)`, Linux has already made the child runnable. The child could still be waiting for CPU time. It could also have printed its line and exited. That's why I needed `waitpid()` to arrange the output.
 
 ## Quick revision
 
