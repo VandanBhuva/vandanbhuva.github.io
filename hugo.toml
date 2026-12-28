@@ -8,9 +8,12 @@ enableRobotsTXT = true
 
 [taxonomies]
   tag = "tags"
+  series = "series"
 
 [params]
   seriesNames = { "ebpf-build-log" = "eBPF ransomware detector", "linux-internals" = "Linux Internals" }
+  # Blog index order: first entry is pinned on top.
+  seriesOrder = ["ebpf-build-log", "linux-internals"]
   # Shown on the home page and in <meta> tags.
   description = "Software security engineer building kernel-level detection with eBPF, exploits, and secure systems. MS Information Security at Carnegie Mellon University."
   tagline = "Software security engineer · eBPF detection · exploit development"

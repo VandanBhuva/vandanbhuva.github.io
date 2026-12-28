@@ -10,19 +10,24 @@
   </div>
 {{ else if and .IsSection (eq .Section "blog") }}
   {{ $remaining := .RegularPages }}
-  {{ range slice "linux-internals" "ebpf-build-log" }}
-    {{ $series := . }}
-    {{ $posts := where $.RegularPages "Params.series" . }}
+  <div class="series-cards">
+  {{ range $i, $series := site.Params.seriesOrder }}
+    {{ $posts := where $.RegularPages "Params.series" $series }}
     {{ with $posts }}
-      <section class="recent">
-        <h2>{{ index site.Params.seriesNames $series }}</h2>
-        <ul class="post-list">
-          {{ range .ByWeight }}{{ partial "post-item.html" . }}{{ end }}
-        </ul>
-      </section>
+      {{ $latest := index .ByDate.Reverse 0 }}
+      {{ $page := site.GetPage (printf "/series/%s" $series) }}
+      <article class="card series-card{{ if eq $i 0 }} featured{{ end }}">
+        {{ if eq $i 0 }}<p class="badge">currently building</p>{{ end }}
+        <h2><a href="{{ with $page }}{{ .RelPermalink }}{{ else }}#{{ end }}">{{ index site.Params.seriesNames $series }}</a></h2>
+        {{ with $page }}{{ with .Description }}<p>{{ . }}</p>{{ end }}{{ end }}
+        <p class="series-meta">{{ len . }} posts · updated {{ $latest.Date.Format "2006-01-02" }}</p>
+        <p class="series-latest"><span class="series-label">latest · part {{ $latest.Weight }}</span><a href="{{ $latest.RelPermalink }}">{{ $latest.Title }}</a></p>
+        <p class="series-all"><a href="{{ with $page }}{{ .RelPermalink }}{{ else }}#{{ end }}">all {{ len . }} posts →</a></p>
+      </article>
     {{ end }}
     {{ $remaining = complement $posts $remaining }}
   {{ end }}
+  </div>
   {{ with $remaining }}
     <section class="recent">
       <h2>Other posts</h2>
