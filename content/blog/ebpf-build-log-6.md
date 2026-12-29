@@ -32,7 +32,7 @@ A failed `bpf_ringbuf_reserve` just returned, which is how 77% of events vanishe
 
 I also wanted to know how old an event was when a worker picked it up. `bpf_ktime_get_ns` is `CLOCK_MONOTONIC`, and Go can read the same clock directly, so latency is a subtraction on one clock with no wall-clock conversion. I record it in a fixed histogram of atomic counters, so recording is one atomic add and nothing allocates.
 
-With counting in place, every generated event was either analyzed or counted as lost. The counters also showed something I didn't expect: the Go queue was never the problem. It peaked at 31,452 of 100,000 and dropped nothing. The ring buffer overflowed because one goroutine reads it, and 256 KB holds only about 470 events, roughly 10 ms at that rate. Queue latency was worse than I thought, too. Events waited up to 11 seconds, twice my 5-second scoring window.
+In this run I could account for the generated events by adding the analyzed events and the reported drops. The counters also showed something I didn't expect: the Go queue was never the problem. It peaked at 31,452 of 100,000 and dropped nothing. The ring buffer overflowed because one goroutine reads it, and 256 KB holds only about 470 events, roughly 10 ms at that rate. Queue latency was worse than I thought, too. Events waited up to 11 seconds, twice my 5-second scoring window.
 
 ## Keep each process's events in order
 
@@ -44,6 +44,14 @@ Second, time. Every score used `time.Now()` at processing time. After 10 seconds
 
 Now each event goes to a fixed worker chosen by `pid % 32`. The PID in the event is the thread group ID, so all threads of a process land on the same worker. Order then comes from the channel's FIFO, each worker owns its processes' state, and the 32 shard mutexes from v1 are gone. Scores use the kernel timestamp. The single 100,000-slot queue became 32 queues of 3,125, since 100,000 per worker would have been 1.7 GB.
 
+{{< detector "workers" >}}
+
 The first live run of this caught a regression I'd created. The entropy check slept 10 ms between retries while waiting for a short file to fill up. With one worker per process, that sleep became something an attacker could use: write 50 small files first, and the worker spends about 2.7 seconds sleeping before it reaches the real encryption. Time to containment went from 60 ms to 2,740 ms. I replaced the sleep with a timer that hands the file back to its worker when it's time to read again, so the worker never sleeps. Containment came back to about 6 ms.
 
 After this, nothing waited more than about 1.2 seconds in a queue, down from 11. The tradeoff is that one very busy process is now capped at one worker's throughput (about 3,800 events per second), and its extra events get dropped instead of waiting. They're counted, but it's on the list.
+
+## Code for this post
+
+[Filtering change](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/d3d414651b04838a488f340b3bb44308981f5be0) · [Drop counters](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/e3bc88a5b7094d545f19827a0239e2e6eb4f3078) · [Ordering tests](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/3e7bf4152381cee696f0ef6bcd5ba9527bb8127e/src/user/pipeline_test.go)
+
+[Build log and reading guide](/series/ebpf-build-log/)

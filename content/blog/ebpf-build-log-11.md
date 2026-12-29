@@ -7,9 +7,9 @@ tags: ["ebpf", "linux", "lsm", "performance"]
 description: "Moving velocity counts into task storage so lost events still count, and dropping noise in the kernel by file system and executable instead of by path."
 ---
 
-The velocity score counts how many files a process opens for writing, renames and deletes in five seconds. Until now the agent did that counting from the events it received, so an event lost on the way never counted. In the [benchmark from part 9](/blog/ebpf-build-log-9/), a single busy process got only 17% of its events analyzed. Its velocity was built from that 17%, so the score was least accurate for the loudest processes.
+The velocity score counts how many files a process opens for writing, renames and deletes in five seconds. Until now the agent did that counting from the events it received, so an event lost on the way never counted. In the [benchmark from part 9](/blog/ebpf-build-log-9/), a single busy process got only 17% of its expected events into the queue. Its velocity was built from that 17%, so the score was least accurate for the loudest processes.
 
-The kernel sees every operation, so the count belongs there. My original idea was that this would also cut traffic: count in the kernel, and only send events for processes that look suspicious. That stopped being possible once content checks and correlation existed, because each open, rename, delete and close can start one of them. Counting in the kernel makes the score right under load. Sending fewer events needed separate work, which is the second half of this post.
+The hooks see the operations before the agent can lose the events, so the count belongs there. My original idea was that this would also cut traffic: count in the kernel, and only send events for processes that look suspicious. That stopped being possible once content checks and correlation existed, because each open, rename, delete and close can start one of them. Counting in the kernel keeps a dropped event from disappearing from the velocity count. Sending fewer events needed separate work, which is the second half of this post.
 
 ## Counting per process, not per thread
 
@@ -33,9 +33,11 @@ That takes 32 bytes per process for all three counts. It's exact while everythin
 
 The Go side has the same integer arithmetic. Each event carries the raw counts and the window's start time, so the agent can work out the score at any later moment and get the answer the kernel would. Elapsed time is shifted right by 10 bits first (nanoseconds to roughly microseconds) so the multiplication can't overflow.
 
+{{< detector "windows" >}}
+
 Rolling the window over is where the threads matter. If two of them notice at once that the window has ended, and both move `cur` into `prev`, the second one overwrites the real count with an empty one. A compare-and-swap on the start time lets only one thread do the roll, and it takes each count with an atomic exchange. clang crashed on that exchange with bpf2go's default `-mcpu=v1`, which has no 32-bit atomic exchange. Building with `-mcpu=v3` fixed it. That needs Linux 5.1, and the agent already needs 6.12.
 
-The count happens before the hook tries to reserve ring buffer space, so a full buffer no longer hides anything from the score. When a reserve does fail, the process's own `lost` counter goes up, and its next event carries the total. The agent can now log which process lost events and how many. During the benchmark, a benign test that writes 2,000 files lost 1,855 events in the kernel, and the log named it.
+The count happens before the hook tries to reserve ring buffer space, so a full buffer no longer erases that increment. When a reserve does fail, the process's own `lost` counter goes up, and its next event carries the total. The agent can now log which process lost events and how many. During the benchmark, a benign test that writes 2,000 files lost 1,855 events in the kernel, and the log named it.
 
 Compiler output still shouldn't look fast, so the build-artifact check had to be copied into the kernel too. The agent can't subtract events it never saw.
 
@@ -87,6 +89,12 @@ The last two rows are background activity on a desktop VM, and I don't read anyt
 
 All four attack simulations were still contained, with no false positives on the four benign workloads. On the 1,000-file outbreak, 999 files survived. That was one run of each, so it's a check that nothing broke, and the full benchmark comes later.
 
-Events grew again, from 1,112 to 1,160 bytes, for the counts, the lost total and the parent directory's inode. A busy process that isn't on the allowlist still sends everything it did before, so it can still fill the ring buffer. Its score stays right when that happens, but any content check that depended on a lost event doesn't run.
+Events grew again, from 1,112 to 1,160 bytes, for the counts, the lost total and the parent directory's inode. A busy process that isn't on the allowlist still sends everything it did before, so it can still fill the ring buffer. The kernel still counts its operations when that happens, but any content check that depended on a lost event doesn't run.
 
 The count is also still for one process at a time. Work spread over child processes is scored as several quiet processes instead of one loud one, and that's what I want to fix next.
+
+## Code for this post
+
+[Velocity counters](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/da29a4171d398dd22dc76cc23633345b771c5499) · [Noise filter](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/699bf296885a1e58cfe4050492cf489e0608867f/src/user/noise.go) · [Filter tests](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/699bf296885a1e58cfe4050492cf489e0608867f/src/user/noise_test.go)
+
+[Build log and reading guide](/series/ebpf-build-log/)

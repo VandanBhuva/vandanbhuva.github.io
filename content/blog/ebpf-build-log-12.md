@@ -56,6 +56,8 @@ Detection was the easier half. Once a tree reaches CRITICAL, something has to be
 - Only the process that crossed the threshold doesn't work, because the parent forks the next one.
 - The lowest common ancestor of the processes that actually brought evidence works. That means the processes that contributed more than plain velocity: encrypted content, a destroyed original, renames to a ransomware extension, ransom notes. Everything below that ancestor is frozen and killed. The attacker's script goes, and the shell it was typed into stays.
 
+{{< detector "tree" >}}
+
 To find the members, I first looked at parents in `/proc`, which points orphans at systemd. The agent now runs an `iter/task` program that prints each task's creator from task storage, and fills in the exited processes in between from `lineages`.
 
 The test on real processes found two bugs that the unit tests missed. The freeze loop stopped as soon as everything it had listed was already gone, so children that forked in the meantime were never listed. And once a branch was contained, nobody looked at it again, so a chain of orphans created with `setsid` encrypted all 200 files of the test directory before anything happened. The freeze now retries, and a function called `pursue` contains any survivor it sees afterwards.
@@ -71,6 +73,8 @@ Results, with 1,000 files in each case:
 | Worker pool | 992 |
 | Decoy children | 989 |
 | Orphans via `setsid` | 997 |
+
+The writer and renamer are the case I'd look at first. The agent stopped them, but 214 files were already encrypted. Counting that as one success gives it the same weight as the child-per-file run, where I lost seven.
 
 All five splitting scenarios from the beginning were contained, at event counts of 7, 7, 7, 12 and 3. The shell and an unrelated bystander survived every time, and the twelve gzips, the sixty-compiler build and the backup with a tidy-up that I use as benign trees were left alone. ## The limit I couldn't close
 
@@ -96,3 +100,9 @@ In the live run, all four containment alerts and all four snapshots were tagged,
 The detect run of the four attack simulations contained all four, with no false positive on the four benign workloads. In the 1,000-file outbreak, 928 files survived, inside the 911 to 999 range that single runs have given before. Events are now 1,216 bytes.
 
 What I haven't done is time any of this. Every task since part 10 added work inside a syscall: a dentry walk, an atomic counter, a lineage update on every fork, a lookup on every open. I've checked each against the attack tests, but none of it has been timed. That is next.
+
+## Code for this post
+
+[Process ancestry](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/3623ab53c1b4d05f864465e44ee5150b0834b89f) · [Tree scoring](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/6712eabe01d2efdb3c50caae3d284e6e20c39b5a/src/user/tree.go) · [Split workload tests](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/6712eabe01d2efdb3c50caae3d284e6e20c39b5a/src/user/split_test.go) · [Alert tags](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/c657577c2fb6b2e056283fa5a08098923588af77)
+
+[Build log and reading guide](/series/ebpf-build-log/)

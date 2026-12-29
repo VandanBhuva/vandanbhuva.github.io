@@ -22,16 +22,18 @@ I'd planned to use kprobes on internal kernel functions for some of this, but de
 
 ## LSM hooks
 
-So I moved to BPF LSM hooks: `file_open`, `inode_rename` and `inode_unlink`. The Linux Security Module hooks are the points where the kernel asks "should this be allowed?" They run inside the VFS after the kernel has copied the arguments in and resolved them to its own objects (a `struct file`, a dentry, an inode). That gave me three things at once:
+So I moved to BPF LSM hooks: `file_open`, `inode_rename` and `inode_unlink`. The Linux Security Module hooks are the points where the kernel asks "should this be allowed?" They run inside the VFS after the kernel has copied the arguments in and resolved them to its own objects (a `struct file`, a dentry, an inode). For a rename I can now look at the dentries the kernel is working with. I no longer have to trust that the name I copied from user memory is still the one the kernel will read.
 
-- the user-memory race is gone, because I read kernel objects, not user pointers;
-- every path into the operation goes through the hook, whichever syscall started it;
-- the hook can return an error, so denying an operation in the kernel is possible later.
+Different syscall paths can also reach the same hook. I still have to check which operations each hook covers. And a hook that can deny an operation gives me the option of blocking it later. In this version mine all return zero.
 
-Tetragon makes the same choice. The cost is that BPF LSM needs a 5.7 or newer kernel and `bpf` in the `lsm=` boot parameter, which I checked for at startup.
+I checked `/sys/kernel/security/lsm` at startup to see whether BPF LSM was active. I also used CO-RE so the loader can adjust field offsets using the target kernel's type information. The target still needs the hooks and helpers I use.
 
-I also adopted CO-RE (`BPF_CORE_READ` against `vmlinux.h`), so one compiled binary runs across kernel versions with different struct layouts, without kernel headers on the target machine.
-
-The `file_open` hook only passes write opens (`O_WRONLY` or `O_RDWR`) and drops pseudo-filesystems like `/dev`, `/proc` and `/run` before anything reaches user space. Crossing from the kernel to user space is the expensive part, so the less that crosses, the better.
+For `file_open`, I only wanted opens with write access. The first filters checked names, including the parent directory's name, to cut down on traffic to Go. Opening a file for writing tells me what the process *can* do. I still don't know whether it actually wrote anything.
 
 Next I'm building the actual detection on top of these three hooks.
+
+## Code for this post
+
+[First LSM hooks](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/7f46bcd7e9583029ab270a6a5e992139e7a99b73/src/kernel/monitor.bpf.c) · [Go loader](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/7f46bcd7e9583029ab270a6a5e992139e7a99b73/src/user/main.go)
+
+[Build log and reading guide](/series/ebpf-build-log/)

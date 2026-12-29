@@ -30,15 +30,15 @@ The obvious fix is to pass the vfsmount down into `vfs_unlink` and `vfs_rename`,
 So the kernel has two sets of hooks for the same operations:
 
 - `path_rename` and `path_unlink` carry a `struct path`, so a full path is possible (with the `bpf_path_d_path` kfunc). But not every caller goes through them. Some kernel-internal callers and some overlayfs operations call the VFS functions directly and only reach the inode hooks ([a 2019 LSM mailing list thread](https://kernsec.org/pipermail/linux-security-module-archive/2019-April/012583.html) discusses this). For a security tool, that's a coverage gap.
-- `inode_rename` and `inode_unlink` see every rename and unlink at the lowest VFS layer, but without the mount.
+- `inode_rename` and `inode_unlink` also see operations that go straight to the VFS functions, but without the mount.
 
 ## Asking around
 
 I reached out to a couple of people who work on eBPF security. One suggestion was simple: 2008 was a long time ago, so write a patch, send it to the VFS and BPF mailing lists, and see what the maintainers think now. That's something I'd like to do.
 
-The more useful answer changed how I think about the problem. Even if the inode hooks had the vfsmount, a path built from it can't be fully trusted. Any unprivileged user can create their own user and mount namespace, bind mount a directory somewhere new, and make a file appear under whatever path they like. A path that the attacker can choose is weak evidence for a detector, and useless for an access control system. It's also the reasoning behind Meta's BpfJailer working from the inode hooks and resolving paths itself.
+The more useful answer changed how I think about the problem. Even if the inode hooks had the vfsmount, a path built from it can't be fully trusted. On systems that allow unprivileged user namespaces, a user can create their own user and mount namespace, bind mount a directory somewhere new, and make a file appear under whatever path they like. A path that the attacker can choose is weak evidence for a detector, and a poor basis for an access decision on its own. It's also the reasoning behind Meta's BpfJailer working from the inode hooks and resolving paths itself.
 
-I then found the [BpfJailer talk from Linux Plumbers 2025](https://lpc.events/event/19/contributions/2159/) and went through the slides. They walk the dentry tree inside the kernel, and the reason isn't only performance. Sending raw dentries to user space and rebuilding the path there opens a race: by the time user space reads the tree, it may have changed. Walking it inside the hook gives a consistent answer for that moment. It was honestly reassuring to see experienced engineers hit the same wall. I only wanted absolute paths for my SIEM logs and didn't expect it to go this deep.
+I then found the [BpfJailer talk from Linux Plumbers 2025](https://lpc.events/event/19/contributions/2159/) and went through the slides. They walk the dentry tree inside the kernel, and the reason isn't only performance. Sending raw dentries to user space and rebuilding the path there opens a race: by the time user space reads the tree, it may have changed. Walking it inside the hook shortens that gap. I still have to account for directories moving during the walk. It was honestly reassuring to see experienced engineers hit the same wall. I only wanted absolute paths for my SIEM logs and didn't expect it to go this deep.
 
 ## The workaround I have for now
 
@@ -49,11 +49,17 @@ It breaks when it matters most. A process that uses absolute paths, works in oth
 ## The options
 
 - Switch to the `path_*` hooks and accept the coverage gap.
-- Walk the dentry chain in the kernel, inside the inode hook. This keeps full coverage and avoids the race, but it means fighting the verifier on a pointer-chasing loop, which has to be bounded, and a much bigger event for every rename and delete.
+- Walk the dentry chain in the kernel, inside the inode hook. This keeps the coverage of the inode hooks and avoids waiting for user space, but it means fighting the verifier on a pointer-chasing loop, which has to be bounded, and a much bigger event for every rename and delete.
 - Send each dentry to user space and rebuild the path there, as in [this Stack Overflow answer](https://stackoverflow.com/questions/79631612/how-can-i-safely-build-the-full-path-of-a-struct-dentry-in-an-ebpf-lsm-hook). It's easier to write, but adds overhead per event and has the race above.
 - Keep a shadow of the file system in user space: listen to directory creation and mount events and keep an in-memory tree in Go, so any dentry can be looked up without asking the OS. It's a lot of state to keep correct.
 
 I'm leaning toward the dentry walk in the kernel, keeping the inode hooks for coverage. I'm pausing the project for some time, with the cwd workaround in place, and this as the first thing to fix when I come back.
+
+## Code for this post
+
+[What the inode hooks received](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/3350de6d9468b8e04c05eff944e6f97ec386775a/src/kernel/monitor.bpf.c) · [Working directory fallback](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/3350de6d9468b8e04c05eff944e6f97ec386775a/src/user/main.go)
+
+[Build log and reading guide](/series/ebpf-build-log/)
 
 ## Resources
 

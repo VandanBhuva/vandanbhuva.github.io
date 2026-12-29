@@ -1,0 +1,35 @@
+{{- $kind := .Get 0 -}}
+<figure class="detector-fig">
+{{ if eq $kind "overview" }}
+  <ol class="detector-flow">
+    <li><b>Linux · C</b>LSM hooks record file activity and who started each process.</li>
+    <li><b>Ring buffer</b>Go reads the events and sends related processes to one worker.</li>
+    <li><b>Go agent</b>The worker checks file contents and scores the process and its tree.</li>
+  </ol>
+  <figcaption>When the score crosses the threshold, the Go agent signals the processes it identified. File operations can still finish before the signal arrives.</figcaption>
+{{ else if eq $kind "workers" }}
+  <div class="detector-pair">
+    <div><b>Shared queue</b>Worker A starts checking a write.<br>Worker B scores the delete.<br>Worker A finishes the check.</div>
+    <div><b>One queue per worker</b>Both events go to worker A.<br>It sees the write first, then the delete.</div>
+  </div>
+  <figcaption>Same input order, different result. I can keep unrelated processes running in parallel without handing these two events to different workers.</figcaption>
+{{ else if eq $kind "paths" }}
+  <div class="detector-pair">
+    <div><b>Inside the filesystem</b><code>/docs/x.txt</code><br>From the dentry walk</div>
+    <div><b>Mount point</b><code>/tmp</code><br>From the mount table</div>
+  </div>
+  <div class="detector-result">↓ &nbsp; <code>/tmp/docs/x.txt</code></div>
+  <figcaption>Here the root of a tmpfs is mounted at /tmp. A second mount of that same filesystem would give the file another possible path.</figcaption>
+{{ else if eq $kind "windows" }}
+  <div class="detector-time"><div>Previous 5 s</div><div>Current 5 s</div></div>
+  <div class="detector-bar"><span>3 s left</span><strong>2 s in</strong></div>
+  <figcaption>Two seconds into the current window, three seconds of the previous one still count. If I saw 10 renames then and 4 so far now, I estimate 6 + 4 = 10 in the last five seconds.</figcaption>
+{{ else if eq $kind "tree" }}
+  <div class="detector-root"><b>Login shell</b> stays open</div>
+  <div class="detector-pair">
+    <div><b>Editor</b>Unrelated sibling, left running</div>
+    <div class="detector-branch"><b>Script</b>Common ancestor<div class="detector-children">↳ Writer<br>↳ Deleter</div></div>
+  </div>
+  <figcaption>The writer and deleter supplied the evidence. In this example I stop the script and its children. The editor shares their shell but sits outside that branch.</figcaption>
+{{ else }}{{ errorf "Unknown detector diagram %q" $kind }}{{ end }}
+</figure>

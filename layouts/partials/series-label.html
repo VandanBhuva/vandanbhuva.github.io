@@ -1,1 +1,1 @@
-{{ with .Params.series }}{{ with index site.Params.seriesNames . }}<span class="series-label">{{ . }} · part {{ $.Weight }}</span>{{ end }}{{ end }}
+{{ with .Params.series }}{{ $series := . }}{{ with index site.Params.seriesNames . }}<span class="series-label">{{ if and (eq $series "ebpf-build-log") $.IsPage }}<a href="/series/ebpf-build-log/">{{ . }}</a>{{ else }}{{ . }}{{ end }} · part {{ $.Weight }}</span>{{ end }}{{ end }}

@@ -25,27 +25,27 @@ I'd fixed the first two in other ways: correlation needs a write that was judged
 
 [BpfJailer is open source](https://github.com/facebookincubator/bpfjailer) now, and reading how it resolves paths answered most of what I asked in part 4. Two ideas carried over to my design.
 
-First, the walk happens in the kernel, inside the hook. Rebuilding a path later, in user space, races with the file system changing underneath you. Walking the dentries when the hook fires gives a consistent answer for the operation being checked.
+First, the walk happens in the kernel, inside the hook. Rebuilding a path later, in user space, races with the file system changing underneath you. Walking the dentries inside the hook lets me record the names much earlier. An ancestor can still move while I walk, so I check for that below.
 
-Second, which view of the file system a path is reported in matters. Any user can create their own user and mount namespace and arrange mounts however they want, so the path a process sees can be made up. BpfJailer resolves paths as they look from the host's mount namespace, which an unprivileged user can't rearrange.
+Second, which view of the file system a path is reported in matters. On a machine that permits unprivileged user namespaces, a user can create their own user and mount namespace and arrange mounts however they want, so the path a process sees can be made up. BpfJailer resolves paths as they look from the host's mount namespace, which an unprivileged user can't rearrange.
 
 ## Walking the dentries
 
-`bpf_d_path` takes a `struct path`, which is a dentry plus the mount it was reached through. The inode hooks (`inode_rename`, `inode_link`, `inode_unlink`) only get dentries. As I found in part 4, the mount isn't passed down that far, so there's nothing to hand `bpf_d_path` there. The path hooks (`path_rename`, `path_link`, `path_unlink`) do get a `struct path`, and `bpf_d_path` works in them. They just don't see every operation. They run from the syscalls, and kernel code that calls `vfs_rename` or `vfs_unlink` directly, like overlayfs updating its upper layer, only reaches the inode hooks. So the walk is mine to write: start at the dentry, read its name, move to `d_parent`, and stop when a dentry is its own parent, which means I've reached the root of the file system.
+`bpf_d_path` takes a `struct path`, which is a dentry plus the mount it was reached through. The inode hooks (`inode_rename`, `inode_link`, `inode_unlink`) only get dentries. As I found in part 4, the mount isn't passed down that far, so there's nothing to hand `bpf_d_path` there. The path hooks (`path_rename`, `path_link`, `path_unlink`) do get a `struct path`, so they can tell me which mount the process used. They just don't see every operation. They run from the syscalls, and kernel code that calls `vfs_rename` or `vfs_unlink` directly, like overlayfs updating its upper layer, only reaches the inode hooks. So the walk is mine to write: start at the dentry, read its name, move to `d_parent`, and stop when a dentry is its own parent, which means I've reached the root of the file system.
 
-Where to put the names was the first real decision. The SysArmor talk builds them in a per-CPU scratch buffer. I'd already rejected per-CPU scratch in [part 6](/blog/ebpf-build-log-6/), because these LSM hooks are preemptible (only migration is disabled), so another hook on the same CPU can run in the middle of the walk and overwrite the buffer. I'd planned one slot per nesting level to get around that, but there was a simpler answer: write the names straight into the ring buffer record I've already reserved. That memory belongs to this invocation and nothing else, and there's no copy at the end. The walk also runs after the noise filter has already decided on the file name, so an event that gets filtered still costs nothing.
+Where to put the names was the first real decision. The SysArmor talk builds them in a per-CPU scratch buffer. I'd already rejected per-CPU scratch in [part 6](/blog/ebpf-build-log-6/), because these LSM hooks are preemptible (only migration is disabled), so another hook on the same CPU can run in the middle of the walk and overwrite the buffer. I'd planned one slot per nesting level to get around that, but there was a simpler answer: write the names straight into the ring buffer record I've already reserved. That memory belongs to this invocation and nothing else, and there's no copy at the end. The walk also runs after the noise filter has already decided on the file name, so a filtered event skips the walk.
 
 The layout is leaf first, each name NUL-terminated, plus a count of names. SysArmor's design records an offset for each name; I didn't need one, because a file name can't contain `/` or NUL, so the terminators are unambiguous. Putting the leaf first had a nice side effect: reading the buffer as a plain C string still gives the file name, so the ransom-note check, the build-artifact check and my test harness all kept working without changes.
 
 The verifier shaped the buffer more than anything else. Every `bpf_probe_read_kernel_str(buf + off, 256, ...)` needs its bounds proven statically, and the verifier doesn't connect `off` to the sizes I computed from earlier reads. So a name can only start at an offset where 256 more bytes still fit. With a 256-byte buffer that allows exactly one name, so both name fields grew to 512 bytes. Any path up to 256 bytes fits, the same limit `bpf_d_path` has for opens, and longer ones fit when their topmost name starts in the first half. The event went from 592 to 1,104 bytes, and I doubled the ring buffer to 2 MB to hold the same number of events.
 
-The loop is a plain bounded `for` with 33 passes: 32 names, plus one more to see whether the last parent is the root. The verifier has accepted bounded loops since 5.3. `bpf_loop` would have raised the minimum kernel and made the ring buffer pointer awkward to pass into the callback. If the walk hits 32 names before the root, the event is marked `partial` and keeps the 32 names nearest the file. One surprise: once the event passed 1 KB, clang wouldn't inline the memset that zeroes it, and when I split it in two, LLVM merged the halves straight back. An empty `asm volatile` barrier between them keeps them apart.
+The loop is a plain bounded `for` with 33 passes: 32 names, plus one more to see whether the last parent is the root. The verifier has accepted bounded loops since 5.3. A bounded loop let me keep the ring buffer pointer in the hook instead of passing it into a callback. If the walk hits 32 names before the root, the event is marked `partial` and keeps the 32 names nearest the file. One surprise: once the event passed 1 KB, clang wouldn't inline the memset that zeroes it, and when I split it in two, LLVM merged the halves straight back. An empty `asm volatile` barrier between them keeps them apart.
 
 I walk both names on a rename or link, not just the new one. The old name's directory was just as unknown, and the cost is one more bounded loop.
 
 ### Detecting a rename during the walk
 
-My plan was to re-check `d_parent` after the walk to catch a rename that happened while I was reading. Looking closer, that check could never fire: in these hooks the starting dentry's parent directory is locked, so it's the ancestors above it that can move. I used the check `d_path` itself uses instead. The kernel's `rename_lock` is a seqlock, and its sequence number changes whenever any dentry is moved anywhere. I read it before and after the walks, and if it was odd at the start or changed by the end, the event is marked `raced`. It can flag a walk that wasn't actually affected, but it never misses one that was. Declaring the symbol took one try too many: cilium/ebpf only accepts it as `extern void rename_lock __ksym`, and `const void` failed to load.
+My plan was to re-check `d_parent` after the walk to catch a rename that happened while I was reading. Looking closer, that check could never fire: in these hooks the starting dentry's parent directory is locked, so it's the ancestors above it that can move. I used the check `d_path` itself uses instead. The kernel's `rename_lock` is a seqlock, and its sequence number changes whenever any dentry is moved anywhere. I read it before and after the walks, and if it was odd at the start or changed by the end, the event is marked `raced`. A rename on the other side of the machine can flag a perfectly good walk. I treat the flag as a reason to doubt the result. Declaring the symbol took one try too many: cilium/ebpf only accepts it as `extern void rename_lock __ksym`, and `const void` failed to load.
 
 In a stress test, one thread renamed an ancestor directory in a tight loop while another created and deleted files under it. 1 of 2,510 deletes came back `raced`, and all 18,084 renames were `ok`. On the root file system, cross-directory renames, links and deletes now logged their full paths, old and new.
 
@@ -60,6 +60,8 @@ When several mounts could hold the same file (a bind mount, the same tmpfs mount
 Keeping the table current took some thought. Re-reading mountinfo for every rename and delete means parsing around 100 lines each time, and a timer leaves the table stale between ticks. `findmnt --poll` and systemd use a better approach: `poll()` on an open mountinfo file returns `POLLPRI` whenever something is mounted or unmounted in that namespace. On top of that, a lookup that misses triggers one re-read, at most once a second, for a file renamed on a brand new mount before the watcher has caught up.
 
 The working-directory fallback is gone completely. When a name can't be placed, the event says so: `partial` and `unavailable` from the kernel as before, and a new `no_mount` status when no mount in the host's namespace shows that file system (a container's private tmpfs, for example). Those events keep their relative path, without a leading `/` so it can't pass for an absolute one, and the device number goes into the log line, so device plus relative path still identifies the file.
+
+{{< detector "paths" >}}
 
 ### The bug only load could find
 
@@ -104,6 +106,12 @@ There are also some smaller gaps:
 - The agent now needs `CONFIG_SECURITY_PATH`. Every kernel that runs AppArmor or TOMOYO has it.
 
 Rename, link and delete events now carry the path the process actually used, or say plainly why they can't. Next is moving more of the processing into the kernel, so fewer of these 1 KB events have to reach user space at all.
+
+## Code for this post
+
+[Dentry walk](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/cadd2252fa2fca899481e11fdbde8bb4ee3b1d52) · [Mount table](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/ed16d04285277ce727b34c53c02351b53c06b82f/src/user/mounts.go) · [Mount lookup tests](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/e8f348c2b5b04495c3c3427fb46361575a15c90f/src/user/mounts_test.go)
+
+[Build log and reading guide](/series/ebpf-build-log/)
 
 ## Resources
 

@@ -37,7 +37,7 @@ To stop false positives on databases, I excluded high-entropy churn on `.sqlite`
 
 Testing against a fast Python encryptor, the agent printed `SIGSTOP failed: os: process already finished` again and again. The script finished its loop and exited in about 2.5 seconds, before the agent got to it. The reason was my single loop: read an event, read the file from disk to compute entropy (retrying up to five times, 10 ms apart, while the file was still empty), score it, log it. The kernel queued events instantly and user space fell further and further behind.
 
-So I split reading from analysis. The main loop only pulls events off the ring buffer into a buffered Go channel of 10,000 events, and a pool of 8 worker goroutines does the file reads, entropy and scoring in parallel. The sharded map is what made that safe. The agent then stopped the same script mid-run. I've since grown it to 32 workers and a 100,000-event channel.
+So I split reading from analysis. The main loop only pulls events off the ring buffer into a buffered Go channel of 10,000 events, and a pool of 8 worker goroutines does the file reads, entropy and scoring in parallel. The shard locks protected the map. I hadn't yet checked whether two workers would finish a process's events in order. The agent then stopped the same script mid-run. I've since grown it to 32 workers and a 100,000-event channel.
 
 ## Getting alerts somewhere useful
 
@@ -53,6 +53,12 @@ These are the questions I still have about this version:
 - `path_rename` or `inode_rename`? That one gets its own post.
 
 I want to come back to all four.
+
+## Code for this post
+
+[Initial scoring logic](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/cfdbd946b7e2ee6d33c8682f6a0a8fad1a0c8c20) · [Worker pool](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/e79b2f7bb535b892370222d44822f31f251e9887) · [Score caps](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/7f2ebc3c88c62cd4c6e7f97e8fcec55f1adb0f8e)
+
+[Build log and reading guide](/series/ebpf-build-log/)
 
 ## Resources
 

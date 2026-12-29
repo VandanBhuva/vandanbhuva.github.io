@@ -62,6 +62,8 @@ I rebuilt the harness with a dry-run mode that logs "would contain" instead of s
 - With 4 parallel generators, 77% of events never reached the agent, and it reported 0 drops.
 - With 1 generator nothing was lost, but the queue reached 55,677 events and took 20 seconds to clear.
 
+The two runs answered different questions. With one generator I had a backlog. With four, the queue drained quickly because most events never reached it.
+
 The 77% changed how I saw the whole project. A detector that silently misses three quarters of its events under load can't be trusted, however good its scoring is.
 
 ## The checklist, and the first items
@@ -75,6 +77,12 @@ The README. I rewrote it so every number has a measurement behind it, and restor
 Shutdown. Making Ctrl+C drain the queue looked like one WaitGroup. But containment ran in its own goroutine, so a Ctrl+C at the wrong moment could leave a process frozen by `SIGSTOP` forever with no forensic record. Shutdown now waits for those too. I also replaced a log line per dropped event (extra work exactly when the agent is overloaded) with a once-a-second summary.
 
 The next items were the pipeline itself.
+
+## Code for this post
+
+[Original measurements](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/112f124e34fad6830bdf60e8d688d58840d4cedf/metrics/baseline.md) · [Scenario tests](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/65853a4dcd0bbe67cc32a42e54040550738e4555/src/user/scenario_test.go)
+
+[Build log and reading guide](/series/ebpf-build-log/)
 
 ## Resources
 

@@ -14,7 +14,7 @@ v1 identified processes by name and by PID, and both are weaker than they look. 
 
 My allowlist skipped processes named `node`, `git` or `code`, and containment refused to touch anything named `sshd` or `systemd`. That name is `comm`, which a process can set to anything with one `prctl(PR_SET_NAME)` call. On the old agent, a test encryptor that renamed itself got its opens skipped entirely, and one calling itself `sshd` reached CRITICAL and was refused 51 times. 0 of 50 files survived in each case.
 
-Identity now lives in the kernel. BPF task storage holds each task's executable as a device and inode pair. It's set at exec and copied to children at fork, the way BpfJailer tracks processes. I set it in `bprm_committed_creds`, which runs once, after the point where an exec can no longer fail. `bprm_check_security` runs before that, and once per binary format pass (a script, then its interpreter), so a failed exec could have changed the identity.
+Identity now lives in the kernel. BPF task storage holds each task's executable as a device and inode pair. It's set at exec and copied to children at fork, the way BpfJailer tracks processes. I set it in `bprm_committed_creds`, which runs once, after the new credentials have been committed. `bprm_check_security` runs before that, and once per binary format pass (a script, then its interpreter), so a failed exec could have changed the identity.
 
 I kept the identity as (device, inode) and not a path or hash in the kernel, because paths aren't unique (bind mounts, namespaces) and hashing at hook speed isn't possible. User space resolves the key once per process through `/proc/<pid>/exe` and checks with `fstat` that it's the same file the kernel saw. The allowlist trusts a path only for a root-owned, non-writable file that the same path reaches from the agent's own mount namespace. Anything else, like tools in `~/go/bin`, has to be allowlisted by SHA-256. Hashing runs in the background, because a 210 MB binary would stall a worker for about 0.3 seconds, and until a hash is in, the process is scored as untrusted.
 
@@ -34,8 +34,14 @@ Containment was keyed by PID, and Linux hands a PID out again once its process e
 
 To test this without root, I wrote a small C program that forks until the PID counter wraps around to a chosen PID. Parallel forkers get close, then single forks land on it, about 4 minutes per wrap with the agent running. On the old agent, an innocent process that inherited a PID started at score 81 and was killed on its 20th plain-text write. A malicious one that inherited a contained PID was never contained.
 
-Now the kernel stamps each event with the process's start time (`start_boottime` of the thread group leader, the same value `/proc/<pid>/stat` reports), and every piece of per-process state is keyed by PID and start time. Containment opens a pidfd first, then checks the start time in `/proc`. If it matches, the pidfd refers to the scored process and keeps referring to it even after it exits, so `SIGSTOP` and `SIGKILL` sent through it can't reach anyone else. If the process changed its executable since it was scored, it's killed anyway and the snapshot records the new binary. Refusing would let malware escape by exec'ing `sshd`.
+Now the kernel stamps each event with the process's start time (`start_boottime` of the thread group leader, which I compare with the start time in `/proc/<pid>/stat` after converting to clock ticks), and every piece of per-process state is keyed by PID and start time. Containment opens a pidfd first, then checks the start time in `/proc`. If it matches, the pidfd refers to the scored process and keeps referring to it even after it exits, so `SIGSTOP` and `SIGKILL` sent through it can't reach anyone else. If the process changed its executable since it was scored, it's killed anyway and the snapshot records the new binary. Refusing would let malware escape by exec'ing `sshd`.
 
 The innocent reuser now peaks at 25 and exits normally, and the malicious one is contained with 49 of 50 files saved.
 
 During one of these runs the agent killed the host's own logrotate, at score 110: rotating and compressing logs looks like writing a file and deleting the original, plus high entropy from gzip. That was the next problem.
+
+## Code for this post
+
+[Executable identity](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/c7f6a44a72f69a0c8551a74cb79c3149fe64d400) · [Startup scan](https://github.com/VandanBhuva/ebpf-malware-monitor/commit/f8b4dff0aa98e03033ed8d31e47169901b1d261d) · [PID reuse tests](https://github.com/VandanBhuva/ebpf-malware-monitor/blob/70536993f14e018e5a6eb0ecfbb20b5781e10b52/src/user/reuse_test.go)
+
+[Build log and reading guide](/series/ebpf-build-log/)
