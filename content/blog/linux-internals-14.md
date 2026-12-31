@@ -1,6 +1,6 @@
 ---
 title: "What sleeps when a BPF security check goes to sleep?"
-date: 2026-12-30T12:00:00-05:00
+date: 2026-11-30T12:00:00-05:00
 weight: 14
 series: "linux-internals"
 tags: ["linux", "ebpf", "scheduling", "lsm"]
