@@ -1,6 +1,6 @@
 ---
 title: "How can two tasks overwrite each other’s data on a single CPU?"
-date: 2026-12-30T12:00:00-05:00
+date: 2026-12-02T12:00:00-05:00
 weight: 15
 series: "linux-internals"
 tags: ["linux", "ebpf", "concurrency", "c"]
