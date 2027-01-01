@@ -3,7 +3,7 @@ title: "Why reconstructing a Linux path gets tricky"
 date: 2026-12-07T12:00:00-05:00
 weight: 17
 series: "linux-internals"
-draft: true
+draft: false
 tags: ["linux", "filesystems", "mounts", "namespaces"]
 description: "Follow a file's parent pointers to the root of its filesystem, then use a mount to find the rest of its path."
 ---
